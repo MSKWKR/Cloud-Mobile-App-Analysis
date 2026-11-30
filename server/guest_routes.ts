@@ -17,7 +17,7 @@ import { verifyTurnstileToken } from "./turnstile";
 export { GuestJob, GuestJobRow };
 
 // Constant-time safe string comparison helper
-function safeEqual(a?: string | null, b?: string | null): boolean {
+export function safeEqual(a?: string | null, b?: string | null): boolean {
   if (!a || !b) return false;
   const bufA = Buffer.from(a, "utf8");
   const bufB = Buffer.from(b, "utf8");
@@ -219,7 +219,7 @@ router.post(
 
       // Verify authorization secret
       const clientSecret = (req.headers["x-guest-secret"] as string) || (req.body as any)?.secretKey;
-      if (job.secretKey && (!clientSecret || job.secretKey !== clientSecret)) {
+      if (job.secretKey && (!clientSecret || !safeEqual(job.secretKey, clientSecret))) {
         if (file && file.path) await fs.promises.unlink(file.path).catch(() => {});
         res.status(403).json({ error: "forbidden", message: "Invalid or missing authorization secret." });
         return;
@@ -326,8 +326,6 @@ router.get(
         priceTwd,
         summaryPreview: job.summaryPreview ? JSON.parse(job.summaryPreview) : null,
         downloadToken: job.isPaid ? job.downloadToken : undefined,
-        // If returning via NewebPay ReturnURL with valid downloadToken across browsers, return secretKey to restore credentials
-        secretKey: validPaidToken ? job.secretKey : undefined,
       });
     } catch (err) {
       console.error("job-status error:", err);

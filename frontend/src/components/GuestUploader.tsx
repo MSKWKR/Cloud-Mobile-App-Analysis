@@ -404,8 +404,8 @@ const GuestUploader: React.FC<GuestUploaderProps> = ({ onSwitchToAuth }) => {
     return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   };
 
-  // ── Polling status with x-guest-secret ──────────────────────────────────────
-  const pollStatus = useCallback((jobId: string, secretKey?: string, attempts = 0) => {
+  // ── Polling status with x-guest-secret or downloadToken fallback ────────────
+  const pollStatus = useCallback((jobId: string, secretKey?: string, attempts = 0, downloadToken?: string) => {
     const MAX_ATTEMPTS = 120; // 120 × 3s = 6 mins
     const INTERVAL_MS = 3000;
 
@@ -420,8 +420,9 @@ const GuestUploader: React.FC<GuestUploaderProps> = ({ onSwitchToAuth }) => {
         if (secretKey) {
           headers["x-guest-secret"] = secretKey;
         }
+        const queryToken = !secretKey && downloadToken ? `?token=${encodeURIComponent(downloadToken)}` : "";
         const res = await fetch(
-          `${import.meta.env.VITE_BACKEND_URL}/guest/job-status/${jobId}`,
+          `${import.meta.env.VITE_BACKEND_URL}/guest/job-status/${jobId}${queryToken}`,
           { headers }
         );
         if (!res.ok) throw new Error("Status check failed");
@@ -448,13 +449,13 @@ const GuestUploader: React.FC<GuestUploaderProps> = ({ onSwitchToAuth }) => {
         });
 
         if (data.status === "analyzing" || data.status === "pending" || data.status === "uploaded") {
-          pollStatus(jobId, secretKey, attempts + 1);
+          pollStatus(jobId, secretKey, attempts + 1, downloadToken);
         } else {
           pollTimersRef.current.delete(jobId);
         }
       } catch {
         if (attempts < MAX_ATTEMPTS) {
-          pollStatus(jobId, secretKey, attempts + 1);
+          pollStatus(jobId, secretKey, attempts + 1, downloadToken);
         } else {
           pollTimersRef.current.delete(jobId);
         }
@@ -526,7 +527,7 @@ const GuestUploader: React.FC<GuestUploaderProps> = ({ onSwitchToAuth }) => {
           });
 
           if (["analyzing", "pending", "uploaded"].includes(data.status)) {
-            pollStatus(guestJobParam, data.secretKey || secret);
+            pollStatus(guestJobParam, data.secretKey || secret, 0, data.downloadToken || tokenParam || undefined);
           }
         })
         .catch(() => {});
@@ -536,8 +537,9 @@ const GuestUploader: React.FC<GuestUploaderProps> = ({ onSwitchToAuth }) => {
       if (j.jobId === guestJobParam) return; // Handled specifically above
       const headers: Record<string, string> = {};
       if (j.secretKey) headers["x-guest-secret"] = j.secretKey;
+      const queryToken = !j.secretKey && j.downloadToken ? `?token=${encodeURIComponent(j.downloadToken)}` : "";
 
-      fetch(`${import.meta.env.VITE_BACKEND_URL}/guest/job-status/${j.jobId}`, { headers })
+      fetch(`${import.meta.env.VITE_BACKEND_URL}/guest/job-status/${j.jobId}${queryToken}`, { headers })
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (data) {
@@ -563,7 +565,7 @@ const GuestUploader: React.FC<GuestUploaderProps> = ({ onSwitchToAuth }) => {
             });
 
             if (["analyzing", "pending", "uploaded"].includes(data.status)) {
-              pollStatus(j.jobId, j.secretKey);
+              pollStatus(j.jobId, j.secretKey, 0, data.downloadToken || j.downloadToken);
             }
           }
         })
