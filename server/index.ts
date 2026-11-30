@@ -885,10 +885,8 @@ app.patch("/retry", verifyToken, async (req: AuthRequest, res: Response) => {
     // Only a failed run can be retried. Re-running is free (the row is already
     // paid for), so allowing it from `done` would be an unlimited supply of free
     // analyses, and from `analyzing` it would re-dispatch a job that is still live.
-    if (fileDoc.status !== "error")
+    if (!FileMeta.retry(fileDoc.id, user.id))
       return res.status(400).json({ error: "Only a failed analysis can be retried" });
-
-    FileMeta.update(fileDoc.id, { status: "pending" });
 
     res.json({ message: "File reset to pending" });
   } catch (err) {

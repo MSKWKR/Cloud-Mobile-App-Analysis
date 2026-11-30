@@ -11,6 +11,7 @@ import { getTwdPerUsd } from "./fx";
 import { CreditBank } from "./services/creditBank";
 
 import { GuestJob } from "./models/GuestJob";
+import { safeEqual } from "./guest_routes";
 import {
   sendReceiptEmailSafe,
   generateReceiptHtml,
@@ -425,7 +426,7 @@ router.post("/guest-checkout", async (req, res) => {
 
   // Verify guest secretKey
   const clientSecret = (req.headers["x-guest-secret"] as string) || (req.body?.secretKey as string);
-  if (job.secretKey && (!clientSecret || job.secretKey !== clientSecret)) {
+  if (job.secretKey && (!clientSecret || !safeEqual(job.secretKey, clientSecret))) {
     return res.status(403).json({ error: "forbidden", message: "Invalid or missing authorization secret." });
   }
 

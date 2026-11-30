@@ -36,6 +36,9 @@ const findByIdStmt = db.prepare("SELECT * FROM file_meta WHERE id = ?");
 const claimStmt = db.prepare(
   "UPDATE file_meta SET status = 'analyzing' WHERE id = ? AND status = 'pending'"
 );
+const retryStmt = db.prepare(
+  "UPDATE file_meta SET status = 'pending' WHERE id = ? AND user = ? AND status = 'error'"
+);
 const releaseStmt = db.prepare("UPDATE file_meta SET status = 'pending' WHERE id = ?");
 const markCreditSpentStmt = db.prepare("UPDATE file_meta SET creditSpent = 1 WHERE id = ?");
 const decrementDownloadsRemainingStmt = db.prepare(
@@ -82,6 +85,15 @@ export const FileMeta = {
    */
   claim(id: number): boolean {
     return claimStmt.run(id).changes === 1;
+  },
+
+  /**
+   * Atomically reset a failed (`error`) row back to `pending` for the owning
+   * user. Returns false if the row is not in `error` state (prevents TOCTOU
+   * concurrent retry races).
+   */
+  retry(id: number, user: string): boolean {
+    return retryStmt.run(id, user).changes === 1;
   },
 
   /** Give a claimed row back, for when the credit charge fails after claiming. */

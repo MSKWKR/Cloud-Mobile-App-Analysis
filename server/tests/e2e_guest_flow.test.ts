@@ -271,10 +271,11 @@ async function runGuestE2ETest() {
     assert.strictEqual(incognitoStatusRes.status, 200, "Incognito job-status must return 200");
     const incognitoStatusData = (await incognitoStatusRes.json()) as any;
     assert.strictEqual(incognitoStatusData.isPaid, true, "Job must be marked isPaid: true");
+    assert.strictEqual(incognitoStatusData.downloadToken, incognitoToken, "Job must return matching downloadToken");
     assert.strictEqual(
       incognitoStatusData.secretKey,
-      incognitoSecret,
-      "Response must return secretKey to restore credentials"
+      undefined,
+      "Response MUST NOT leak secretKey when queried via downloadToken (Shannon AUTHZ-VULN-01)"
     );
 
     // 8b. Incognito visitor downloads report with NO x-guest-secret header, using URL :token
