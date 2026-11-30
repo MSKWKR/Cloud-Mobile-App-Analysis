@@ -63,8 +63,12 @@ export async function renderReportPdf(opts: {
   };
 
   let out;
-  const MAX_PENDING_RETRIES = 5;
-  for (let attempt = 0; attempt <= MAX_PENDING_RETRIES; attempt++) {
+  const MAX_ATTEMPTS = 6; // 1 initial attempt + up to 5 retries
+  const RETRY_DELAY_MS = 3000;
+  const MAX_PENDING_WAIT_MS = 18_000;
+  const deadline = Date.now() + MAX_PENDING_WAIT_MS;
+
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     try {
       out = await client.send(
         new InvokeCommand({
@@ -82,9 +86,10 @@ export async function renderReportPdf(opts: {
         status === 409 ||
         String(err?.message || "").includes("initializing your function");
 
-      if (isPending && attempt < MAX_PENDING_RETRIES) {
-        console.warn(`[PDF Lambda] ${targetFunction} is initializing (409 Pending), retrying in 3s (${attempt + 1}/${MAX_PENDING_RETRIES})...`);
-        await new Promise((resolve) => setTimeout(resolve, 3000));
+      const hasMoreAttempts = attempt + 1 < MAX_ATTEMPTS;
+      if (isPending && hasMoreAttempts && Date.now() + RETRY_DELAY_MS <= deadline) {
+        console.warn(`[PDF Lambda] ${targetFunction} is initializing (409 Pending), retrying in 3s (${attempt + 1}/${MAX_ATTEMPTS - 1})...`);
+        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
         continue;
       }
       throw err;

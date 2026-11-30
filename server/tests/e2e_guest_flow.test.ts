@@ -231,9 +231,9 @@ async function runGuestE2ETest() {
     console.log("✓ Phase 6: GET /guest/report/:token permitted exactly 5 downloads then enforced 403 quota lock");
 
     // ─────────────────────────────────────────────────────────────────────────
-    // Phase 7: Discard Job & Cooldown Enforcement
+    // Phase 7: Discard Job Guard (Paid blocked with 409) & Unpaid Cooldown
     // ─────────────────────────────────────────────────────────────────────────
-    const discardRes = await fetch(`${baseUrl}/guest/discard-job`, {
+    const paidDiscardRes = await fetch(`${baseUrl}/guest/discard-job`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -241,18 +241,44 @@ async function runGuestE2ETest() {
       },
       body: JSON.stringify({ jobId, secretKey }),
     });
+    assert.strictEqual(paidDiscardRes.status, 409, "Paid job must not be discardable (409 Conflict)");
 
-    assert.strictEqual(discardRes.status, 200, "discard-job must return 200");
+    const unpaidDiscardJobId = uuidv4();
+    const unpaidDiscardSecret = uuidv4();
+    GuestJob.create({
+      jobId: unpaidDiscardJobId,
+      secretKey: unpaidDiscardSecret,
+      filename: "unpaid-discard.apk",
+      fileHash: "f".repeat(64),
+      analysisType: "static",
+      status: "uploaded",
+    });
+    cleanups.push(() => {
+      try {
+        GuestJob.delete(unpaidDiscardJobId);
+      } catch {}
+    });
+
+    const discardRes = await fetch(`${baseUrl}/guest/discard-job`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-guest-secret": unpaidDiscardSecret,
+      },
+      body: JSON.stringify({ jobId: unpaidDiscardJobId, secretKey: unpaidDiscardSecret }),
+    });
+
+    assert.strictEqual(discardRes.status, 200, "Unpaid uploaded discard-job must return 200");
     const discardData = (await discardRes.json()) as any;
     assert.strictEqual(discardData.success, true);
     assert.strictEqual(discardData.cooldownSeconds, 600);
 
-    const discardedJob = GuestJob.findByJobId(jobId);
+    const discardedJob = GuestJob.findByJobId(unpaidDiscardJobId);
     assert.strictEqual(discardedJob?.status, "expired", "Job status must transition to 'expired'");
     assert.strictEqual(discardedJob?.uploadPath, null, "uploadPath must be cleared");
     assert.strictEqual(discardedJob?.reportPath, null, "reportPath must be cleared");
 
-    console.log("✓ Phase 7: POST /guest/discard-job purged artifacts and initiated cooldown");
+    console.log("✓ Phase 7: POST /guest/discard-job blocked paid discard (409) and purged unpaid job with cooldown");
 
     // ─────────────────────────────────────────────────────────────────────────
     // Phase 8: Incognito / Cross-Browser Recovery via downloadToken

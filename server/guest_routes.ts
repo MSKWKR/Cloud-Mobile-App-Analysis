@@ -381,8 +381,8 @@ router.post(
 );
 
 // ─── POST /guest/discard-job ──────────────────────────────────────────────────
-// Marks a completed unpaid job as discarded, physically deletes S3 artifacts,
-// and starts the 10-minute cooldown
+// Marks an unpaid job (uploaded or done) as discarded, physically deletes S3 artifacts,
+// and starts the 10-minute cooldown. Paid or actively analyzing jobs cannot be discarded.
 router.post(
   "/discard-job",
   async (req: Request<{}, {}, { jobId: string; secretKey?: string }>, res: Response): Promise<void> => {
@@ -403,6 +403,16 @@ router.post(
       const clientSecret = (req.headers["x-guest-secret"] as string) || secretKey;
       if (job.secretKey && !safeEqual(job.secretKey, clientSecret)) {
         res.status(403).json({ error: "forbidden", message: "Invalid authorization secret." });
+        return;
+      }
+
+      if (job.isPaid) {
+        res.status(409).json({ error: "already_paid", message: "Cannot discard a paid job." });
+        return;
+      }
+
+      if (!["uploaded", "done"].includes(job.status)) {
+        res.status(409).json({ error: "invalid_state", message: "Job is not in a discardable state." });
         return;
       }
 
