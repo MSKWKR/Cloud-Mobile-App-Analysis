@@ -36,9 +36,18 @@ import { CreditBank } from "./services/creditBank";
 import { ArtifactVault } from "./services/artifactVault";
 
 if (getApps().length === 0) {
-  initializeApp({
-    credential: cert(serviceAccount as ServiceAccount),
-  });
+  try {
+    initializeApp({
+      credential: cert(serviceAccount as ServiceAccount),
+    });
+  } catch (err) {
+    // If mock service account is present or in test mode, initialize project without crashing
+    if (process.env.NODE_ENV === "test" || process.env.TEST_MODE === "true" || serviceAccount.project_id === "mock-cmaa-local") {
+      initializeApp({ projectId: (serviceAccount as any)?.project_id || "mock-cmaa-local" });
+    } else {
+      throw err;
+    }
+  }
 }
 
 // Firestore instance for non-credit operations
@@ -80,7 +89,18 @@ const verifyToken = async (req: AuthRequest, res: Response, next: NextFunction) 
 };
 
 const app = express();
+app.disable("x-powered-by");
 app.set("trust proxy", true);
+
+// Defense-in-depth HTTP security headers (ADR 0002 & Pentest Remediation)
+app.use((_req: Request, res: Response, next: NextFunction) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload");
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+  next();
+});
 // Allow configured client origin and local development origins
 const configuredOrigin = process.env.CLIENT_URL;
 const allowedOrigins = [
