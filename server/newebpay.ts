@@ -12,6 +12,7 @@ import { CreditBank } from "./services/creditBank";
 
 import { GuestJob } from "./models/GuestJob";
 import { safeEqual } from "./guest_routes";
+import { dispatchGuestJob } from "./dispatch";
 import {
   sendReceiptEmailSafe,
   generateReceiptHtml,
@@ -430,8 +431,8 @@ router.post("/guest-checkout", async (req, res) => {
     return res.status(403).json({ error: "forbidden", message: "Invalid or missing authorization secret." });
   }
 
-  if (job.status !== "done") {
-    return res.status(400).json({ error: "Report is not ready yet. Please wait for analysis to complete." });
+  if (job.status !== "uploaded") {
+    return res.status(400).json({ error: "Please upload your application file before proceeding to payment." });
   }
 
   if (job.isPaid) {
@@ -448,12 +449,19 @@ router.post("/guest-checkout", async (req, res) => {
         downloadsRemaining: 5,
         paidAt: new Date().toISOString(),
       });
-      console.log(`[Dev Simulation] Auto-unlocked guest report ${jobId} with token ${downloadToken.slice(0, 8)}...`);
+      if (GuestJob.claimForPaidAnalysis(jobId)) {
+        dispatchGuestJob(jobId).catch((err) => {
+          console.error(`[guest] Simulated payment dispatch failed for ${jobId}:`, err);
+          GuestJob.update(jobId, { status: "error" });
+        });
+      }
+      console.log(`[Dev Simulation] Paid & dispatched guest analysis ${jobId} with token ${downloadToken.slice(0, 8)}...`);
       return res.json({
         simulated: true,
-        message: "Payment simulated successfully in development mode.",
+        message: "Payment simulated successfully in development mode. Analysis started.",
         jobId,
         downloadToken,
+        status: "analyzing",
       });
     }
     return res.status(503).json({ error: "NewebPay is not configured" });
@@ -538,14 +546,21 @@ router.post("/notify", async (req, res) => {
   const updated = markPaid.run(result.TradeNo ?? null, paidAt, orderNo);
   if (updated.changes === 1) {
     if (order.orderType === "guest_report" && order.jobId) {
+      const guestJobId = order.jobId;
       const downloadToken = crypto.randomBytes(32).toString("hex");
-      GuestJob.update(order.jobId, {
+      GuestJob.update(guestJobId, {
         isPaid: 1,
         downloadToken,
         downloadsRemaining: 5,
         paidAt,
       });
-      console.log(`NewebPay: unlocked guest report ${order.jobId} (${orderNo})`);
+      if (GuestJob.claimForPaidAnalysis(guestJobId)) {
+        dispatchGuestJob(guestJobId).catch((err) => {
+          console.error(`[guest] Post-payment analysis dispatch failed for ${guestJobId}:`, err);
+          GuestJob.update(guestJobId, { status: "error" });
+        });
+      }
+      console.log(`NewebPay: unlocked & started guest analysis ${guestJobId} (${orderNo})`);
     } else {
       await CreditBank.grantPurchase({
         uid: order.uid,

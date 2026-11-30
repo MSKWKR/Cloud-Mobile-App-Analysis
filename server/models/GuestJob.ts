@@ -84,6 +84,26 @@ export const GuestJob = {
     return res.changes > 0;
   },
 
+  /** Atomically claim a paid `uploaded` job to start analysis (prevents duplicate dispatch). */
+  claimForPaidAnalysis(jobId: string): boolean {
+    const res = db
+      .prepare(
+        "UPDATE guest_jobs SET status = 'analyzing' WHERE jobId = ? AND isPaid = 1 AND status = 'uploaded'"
+      )
+      .run(jobId);
+    return res.changes === 1;
+  },
+
+  /** Atomically reset a paid `error` job back to `analyzing` for retry (prevents TOCTOU races). */
+  retryPaidFailed(jobId: string): boolean {
+    const res = db
+      .prepare(
+        "UPDATE guest_jobs SET status = 'analyzing' WHERE jobId = ? AND isPaid = 1 AND status = 'error'"
+      )
+      .run(jobId);
+    return res.changes === 1;
+  },
+
   delete(jobId: string): void {
     db.prepare("DELETE FROM guest_jobs WHERE jobId = ?").run(jobId);
   },

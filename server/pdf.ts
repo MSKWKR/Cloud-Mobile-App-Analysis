@@ -62,13 +62,37 @@ export async function renderReportPdf(opts: {
     output_key: opts.outputKey,
   };
 
-  const out = await client.send(
-    new InvokeCommand({
-      FunctionName: targetFunction,
-      InvocationType: "RequestResponse",
-      Payload: Buffer.from(JSON.stringify(payload)),
-    }),
-  );
+  let out;
+  const MAX_PENDING_RETRIES = 5;
+  for (let attempt = 0; attempt <= MAX_PENDING_RETRIES; attempt++) {
+    try {
+      out = await client.send(
+        new InvokeCommand({
+          FunctionName: targetFunction,
+          InvocationType: "RequestResponse",
+          Payload: Buffer.from(JSON.stringify(payload)),
+        }),
+      );
+      break;
+    } catch (err: any) {
+      const status = err?.$metadata?.httpStatusCode;
+      const isPending =
+        err?.name === "CodeArtifactUserPendingException" ||
+        err?.name === "ResourceConflictException" ||
+        status === 409 ||
+        String(err?.message || "").includes("initializing your function");
+
+      if (isPending && attempt < MAX_PENDING_RETRIES) {
+        console.warn(`[PDF Lambda] ${targetFunction} is initializing (409 Pending), retrying in 3s (${attempt + 1}/${MAX_PENDING_RETRIES})...`);
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+        continue;
+      }
+      throw err;
+    }
+  }
+  if (!out) {
+    return { ok: false, error: "PDF Lambda invocation failed after pending retries" };
+  }
 
   if (out.FunctionError) {
     const detail = out.Payload ? Buffer.from(out.Payload).toString("utf-8") : "";
